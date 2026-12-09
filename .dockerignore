@@ -1,0 +1,15 @@
+.venv
+__pycache__
+*.pyc
+.git
+.pytest_cache
+.env
+.telegram_chats.json
+.telegram_chat_id
+.dashboard_message_id
+.alert_state.json
+heartbeat
+data
+deye_raw
+quota_all.json
+watch

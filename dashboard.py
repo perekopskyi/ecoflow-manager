@@ -5,9 +5,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-POWER_LABELS = {0: "простой", 1: "разряд", 2: "заряд"}
+import texts as t
+
+POWER_LABELS = {0: t.IDLE, 1: t.DISCHARGING, 2: t.CHARGING}
 POWER_EMOJI = {0: "⏸", 1: "⚡", 2: "🔌"}
-PASSTHROUGH_LABEL = "транзит"
+PASSTHROUGH_LABEL = t.PASSTHROUGH
 PASSTHROUGH_EMOJI = "↔️"
 PASSTHROUGH_WATTS = 5
 DEFAULT_TIMEZONE = "Europe/Kyiv"
@@ -52,15 +54,15 @@ def _watts(*values):
 def format_duration(minutes):
     number = _number(minutes)
     if number is None:
-        return "—"
+        return t.DASH
     whole = max(0, int(round(number)))
     hours, mins = divmod(whole, 60)
     if hours > 24 or (hours == 24 and mins > 0):
         days, hours = divmod(hours, 24)
-        return f"{days} д {hours} ч"
+        return f"{days} {t.DAYS} {hours} {t.HOURS}"
     if hours:
-        return f"{hours} ч {mins} мин"
-    return f"{mins} мин"
+        return f"{hours} {t.HOURS} {mins} {t.MINUTES}"
+    return f"{mins} {t.MINUTES}"
 
 
 def soc_bar(soc):
@@ -83,14 +85,14 @@ def energy_kwh(remain_mah, voltage_mv):
 
 def format_kwh(value):
     if value is None:
-        return "—"
+        return t.DASH
     return f"{value:.2f}"
 
 
 def format_soc(soc):
     number = _number(soc)
     if number is None:
-        return "—"
+        return t.DASH
     if abs(number - round(number)) < 0.05:
         return str(int(round(number)))
     return f"{number:.1f}"
@@ -199,42 +201,42 @@ def visible_status(snapshot):
         return PASSTHROUGH_EMOJI, PASSTHROUGH_LABEL
     return (
         POWER_EMOJI.get(snapshot.power_state, "❔"),
-        POWER_LABELS.get(snapshot.power_state, "неизвестно"),
+        POWER_LABELS.get(snapshot.power_state, t.UNKNOWN),
     )
 
 
 def _watts_text(value):
     if value is None:
-        return "—"
+        return t.DASH
     return str(value)
 
 
 def render(snapshot):
     if snapshot.online is True:
-        presence = "🟢 онлайн"
+        presence = t.ONLINE
     elif snapshot.online is False:
-        presence = "🔴 офлайн"
+        presence = t.OFFLINE
     else:
-        presence = "⚪ нет связи с API"
+        presence = t.NO_API
     lines = [f"🔋 {snapshot.product_name}", presence, ""]
     if not snapshot.ok:
-        lines.append("⚠️ Не удалось получить данные")
-        lines.append(snapshot.error or "неизвестная ошибка")
+        lines.append(t.FETCH_FAILED)
+        lines.append(snapshot.error or t.UNKNOWN_ERROR)
         return "\n".join(lines)
 
     state_emoji, state = visible_status(snapshot)
-    sources = [f"🔌 Сеть {_watts_text(snapshot.ac_in)} Вт"]
+    sources = [f"{t.ECOFLOW_GRID} {_watts_text(snapshot.ac_in)} {t.W}"]
     if snapshot.solar:
-        sources.append(f"☀️ Солнце {_watts_text(snapshot.solar)} Вт")
-    sources.append(f"💻 USB {_watts_text(snapshot.usb)} Вт")
+        sources.append(f"{t.ECOFLOW_SOLAR} {_watts_text(snapshot.solar)} {t.W}")
+    sources.append(f"{t.ECOFLOW_USB} {_watts_text(snapshot.usb)} {t.W}")
     lines.extend(
         [
-            f"{format_soc(snapshot.soc)}% · {format_kwh(snapshot.energy_kwh)} кВт·ч",
+            f"{format_soc(snapshot.soc)}% · {format_kwh(snapshot.energy_kwh)} {t.KWH}",
             soc_bar(snapshot.soc),
             "",
-            f"⬇️ Вход {_watts_text(snapshot.watts_in)} Вт · ⬆️ Выход {_watts_text(snapshot.watts_out)} Вт",
+            f"{t.ECOFLOW_IN} {_watts_text(snapshot.watts_in)} {t.W} · {t.ECOFLOW_OUT} {_watts_text(snapshot.watts_out)} {t.W}",
             " · ".join(sources),
-            f"⏱ Осталось {format_duration(snapshot.remain_minutes)}",
+            f"{t.ECOFLOW_REMAINING} {format_duration(snapshot.remain_minutes)}",
             f"{state_emoji} {state}",
             "",
             f"🕐 {snapshot.updated_at.strftime('%H:%M:%S')}",
@@ -280,28 +282,28 @@ def transition_alerts(previous, snapshot, low_soc):
 
     alerts = []
     if on_decade and previous.discharge_decade != rounded_soc:
-        alerts.append(f"🔋 Осталось {rounded_soc}%")
+        alerts.append(t.alert_remaining(rounded_soc))
     if previous.online is not None and snapshot.online != previous.online:
         if snapshot.online:
-            alerts.append(f"🟢 {snapshot.product_name} снова онлайн")
+            alerts.append(t.alert_online(snapshot.product_name))
         else:
-            alerts.append(f"🔴 {snapshot.product_name} офлайн")
+            alerts.append(t.alert_offline(snapshot.product_name))
 
     if previous.visible_label is not None and label != previous.visible_label:
         alerts.append(f"{_emoji} {snapshot.product_name}: {label}")
 
     if previous.grid_present is not None and grid is not None and grid != previous.grid_present:
         if grid:
-            alerts.append("Света в здании!")
+            alerts.append(t.GRID_BACK)
         else:
-            alerts.append("Света вышла из чата!")
+            alerts.append(t.GRID_GONE)
 
     if previous.below_threshold is not None and below != previous.below_threshold:
         soc = format_soc(snapshot.soc)
         if below:
-            alerts.append(f"⚠️ Заряд ниже {low_soc:g}%: сейчас {soc}%")
+            alerts.append(t.alert_low_soc(f"{low_soc:g}", soc))
         else:
-            alerts.append(f"✅ Заряд снова выше {low_soc:g}%: сейчас {soc}%")
+            alerts.append(t.alert_soc_recovered(f"{low_soc:g}", soc))
 
     return alerts, current
 
@@ -313,3 +315,68 @@ def charge_restart(previous, current):
         and current.visible_label == POWER_LABELS[2]
         and previous.visible_label != POWER_LABELS[2]
     )
+
+
+def _presence(snapshot):
+    if snapshot.online is True:
+        return t.ONLINE
+    if snapshot.online is False:
+        return t.OFFLINE
+    return t.NO_API
+
+
+def _section(snapshot, body):
+    lines = [f"🔋 {snapshot.product_name} · {_presence(snapshot)}"]
+    if not snapshot.ok:
+        lines.extend([t.FETCH_FAILED, snapshot.error or t.UNKNOWN_ERROR])
+    else:
+        lines.extend(body)
+    return "\n".join(lines)
+
+
+def battery_text(snapshot):
+    state_emoji, state = visible_status(snapshot)
+    return _section(
+        snapshot,
+        [
+            f"{format_soc(snapshot.soc)}% · {format_kwh(snapshot.energy_kwh)} {t.KWH}",
+            soc_bar(snapshot.soc),
+            f"{t.ECOFLOW_REMAINING} {format_duration(snapshot.remain_minutes)}",
+            f"{state_emoji} {state}",
+        ],
+    )
+
+
+def power_text(snapshot):
+    return _section(
+        snapshot,
+        [
+            f"{t.ECOFLOW_IN} {_watts_text(snapshot.watts_in)} {t.W} · "
+            f"{t.ECOFLOW_OUT} {_watts_text(snapshot.watts_out)} {t.W}",
+            f"{t.ECOFLOW_USB} {_watts_text(snapshot.usb)} {t.W}",
+        ],
+    )
+
+
+def grid_text(snapshot):
+    if snapshot.grid_present is True:
+        status = t.GRID_BACK
+    elif snapshot.grid_present is False:
+        status = t.GRID_GONE
+    else:
+        status = f"{t.ECOFLOW_GRID}: {t.UNKNOWN}"
+    return _section(snapshot, [status, f"{t.ECOFLOW_GRID} {_watts_text(snapshot.ac_in)} {t.W}"])
+
+
+def active_conditions(snapshot, low_soc):
+    """Alert conditions that hold right now, for /alerts."""
+    if not snapshot.ok:
+        return []
+    active = []
+    if snapshot.online is False:
+        active.append(t.alert_offline(snapshot.product_name))
+    if snapshot.grid_present is False:
+        active.append(t.GRID_GONE)
+    if snapshot.soc is not None and snapshot.soc < low_soc:
+        active.append(t.alert_low_soc(f"{low_soc:g}", format_soc(snapshot.soc)))
+    return active
