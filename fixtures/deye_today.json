@@ -1,0 +1,59 @@
+{
+  "code": "1000000",
+  "msg": "success",
+  "success": true,
+  "dataList": [
+    {
+      "collectionTime": null,
+      "itemList": [
+        {
+          "key": "Production",
+          "value": "0.00",
+          "unit": "kWh",
+          "name": null
+        },
+        {
+          "key": "GridFeed-in",
+          "value": "0.00",
+          "unit": "kWh",
+          "name": null
+        },
+        {
+          "key": "Consumption",
+          "value": "2.00",
+          "unit": "kWh",
+          "name": null
+        },
+        {
+          "key": "ElectricityPurchasing",
+          "value": "6.30",
+          "unit": "kWh",
+          "name": null
+        },
+        {
+          "key": "ChargingCapacity",
+          "value": "4.60",
+          "unit": "kWh",
+          "name": null
+        },
+        {
+          "key": "DischargingCapacity",
+          "value": "0.30",
+          "unit": "kWh",
+          "name": null
+        },
+        {
+          "key": "GeneratorPowerGeneration",
+          "value": "0.00",
+          "unit": "kWh",
+          "name": null
+        }
+      ],
+      "time": "2026-12-09"
+    }
+  ],
+  "deviceSn": "2609075329",
+  "deviceId": 21662308,
+  "deviceType": "INVERTER",
+  "granularity": 2
+}

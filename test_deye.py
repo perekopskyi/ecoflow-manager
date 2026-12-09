@@ -5,7 +5,9 @@ candidates in deye_dashboard.KEYS; replace them with real ones from
 ``python deye_probe.py latest`` once the account is connected.
 """
 
+import json
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 import requests
@@ -75,14 +77,14 @@ def sample_points(**overrides):
         "BatteryVoltage": "52.4",
         "BatteryCurrent": "-8.6",
         "BatteryPower": "450",
-        "BatteryTemperature": "24",
-        "GridVoltageL1": "231",
+        "BMSTemperature": "24",
+        "GridVoltageL1L2": "231",
         "GridFrequency": "50.01",
         "TotalGridPower": "0",
         "TotalConsumptionPower": "720",
-        "LoadVoltageL1": "230",
-        "LoadFrequency": "50",
-        "DCTemperature": "41",
+        "LoadVoltageL1L2": "230",
+        "ACOutputFrequencyR": "50",
+        "AC Temperature": "41",
     }
     points.update(overrides)
     return points
@@ -285,24 +287,65 @@ def test_render_error():
     assert "HTTP 503" in text
 
 
-def test_today_text_lists_api_items():
-    history = schemas.DeviceHistory.model_validate(
-        {
-            **OK,
-            "dataList": [
-                {
-                    "collectionTime": "2026-12-09",
-                    "itemList": [
-                        {"key": "consumption", "value": "7.40", "unit": "kWh", "name": "Consumption"},
-                        {"key": "purchase", "value": "5.10", "unit": "kWh", "name": "Purchase"},
-                    ],
-                }
-            ],
-        }
-    )
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def fixture(name):
+    return json.loads((FIXTURES / f"deye_{name}.json").read_text(encoding="utf-8"))
+
+
+def test_real_device_response():
+    """Captured from the SUN-5K-SG06LP1-EU on 2026-12-09: grid on, battery discharging."""
+    item = schemas.DeviceLatest.model_validate(fixture("latest")).deviceDataList[0]
+    station = schemas.StationLatest.model_validate(fixture("station"))
+    snap = dd.snapshot_from_data("2609075329", latest=item, station=station, errors=[], name="Deye", updated_at=NOW)
+    assert snap.online is True
+    assert snap.soc == 93
+    assert snap.battery_voltage == 52.5
+    assert snap.battery_current == 12.32
+    assert snap.battery_power == 646
+    assert snap.battery_state == "розряд"
+    assert snap.battery_temp == 22
+    assert snap.grid_voltage == 220.4
+    assert snap.grid_present is True
+    assert snap.grid_frequency == 50.02
+    assert snap.grid_power == 20
+    assert snap.load_power == 634
+    assert snap.load_voltage == 222.3
+    assert snap.load_frequency == 50
+    assert snap.inverter_temp == 37.5  # AC Temperature, not the bogus DC one
+    text = dd.render(snap)
+    assert "93% · 9.52 кВт·год" in text
+    assert "🔋 Батарея: розряд · 646 Вт · 52.5 В · 12.3 А · 22 °C" in text
+    assert "🏠 Навантаження: 634 Вт · 222 В · 50.0 Гц" in text
+    assert "🔌 Мережа: є · 220 В · 50.0 Гц · імпорт 20 Вт" in text
+
+
+def test_inverter_output_voltage_is_not_grid_voltage():
+    """During an outage the AC output stays at ~220 V; grid presence must ignore it."""
+    payload = fixture("latest")
+    for point in payload["deviceDataList"][0]["dataList"]:
+        if point["key"] == "GridVoltageL1L2":
+            point["value"] = "0.00"
+    item = schemas.DeviceLatest.model_validate(payload).deviceDataList[0]
+    snap = dd.snapshot_from_data("2609075329", latest=item, name="Deye", updated_at=NOW)
+    assert snap.grid_present is False
+
+
+def test_today_text_uses_ukrainian_labels():
+    history = schemas.DeviceHistory.model_validate(fixture("today"))
     text = dd.today_text(snapshot(), history)
-    assert "Consumption: 7.40 kWh" in text
-    assert "Purchase: 5.10 kWh" in text
+    assert "🏠 Спожито: 2.00 кВт·год" in text
+    assert "🔌 З мережі: 6.30 кВт·год" in text
+    assert "🔋 Заряджено: 4.60 кВт·год" in text
+    assert "🪫 Розряджено: 0.30 кВт·год" in text
+    assert "Production" not in text
+    assert "Generator" not in text
+
+
+def test_today_text_empty():
+    text = dd.today_text(snapshot(), schemas.DeviceHistory.model_validate({**OK, "dataList": []}))
+    assert "Deye не повернув статистику за сьогодні." in text
 
 
 # -- alerts -----------------------------------------------------------------
@@ -359,8 +402,8 @@ def test_grid_and_online_transitions():
     alerts, _state = run(
         [
             snapshot(),
-            snapshot(sample_points(GridVoltageL1="0")),
-            snapshot(sample_points(GridVoltageL1="0"), state=3),
+            snapshot(sample_points(GridVoltageL1L2="0")),
+            snapshot(sample_points(GridVoltageL1L2="0"), state=3),
             snapshot(),
         ]
     )
@@ -410,9 +453,9 @@ def test_battery_temperature():
     alerts, _state = run(
         [
             snapshot(),
-            snapshot(sample_points(BatteryTemperature="46")),
-            snapshot(sample_points(BatteryTemperature="44")),
-            snapshot(sample_points(BatteryTemperature="42")),
+            snapshot(sample_points(BMSTemperature="46")),
+            snapshot(sample_points(BMSTemperature="44")),
+            snapshot(sample_points(BMSTemperature="42")),
         ]
     )
     assert alerts[1] == ["🌡 Deye Дім: батарея нагрілась до 46 °C (поріг 45 °C)"]

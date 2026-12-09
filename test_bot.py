@@ -74,7 +74,7 @@ def test_dashboard_has_a_section_per_device():
 def test_alerts_once_per_fetch_and_dashboard_not_reedited_from_cache():
     use_temp_files()
     bot.add_device(1, deye_record())
-    deye = ScriptedDeye([snapshot(), snapshot(sample_points(GridVoltageL1="0"))], poll_seconds=0)
+    deye = ScriptedDeye([snapshot(), snapshot(sample_points(GridVoltageL1L2="0"))], poll_seconds=0)
     app = make_app({"deye": deye})
     fake = FakeBot()
     asyncio.run(bot.refresh(app, fake))
@@ -117,7 +117,7 @@ def test_alert_state_survives_restart():
     asyncio.run(bot.refresh(app, FakeBot()))
     assert bot.ALERTS_FILE.exists()
 
-    restarted = ScriptedDeye([snapshot(sample_points(GridVoltageL1="0"))])
+    restarted = ScriptedDeye([snapshot(sample_points(GridVoltageL1L2="0"))])
     providers = {"deye": restarted}
     app2 = make_app(providers)
     app2.bot_data["alerts"] = bot.load_alert_entries(providers)

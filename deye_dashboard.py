@@ -6,10 +6,16 @@ Telemetry comes from two documented calls:
 - /v1.0/station/latest: fixed fields (batterySOC, batteryPower,
   consumptionPower, gridPower, purchasePower, chargePower, dischargePower).
 
-The exact keys inside ``dataList`` are not listed in the spec. ``KEYS``
-holds candidate names, matched case-insensitively; confirm them with
-``python deye_probe.py latest`` and adjust. A value that is missing stays
-``None`` and renders as "—": it never becomes 0.
+The keys inside ``dataList`` are not listed in the spec. ``KEYS`` maps
+each field to names matched case-insensitively, first match wins. The
+first name in each list was confirmed on a SUN-5K-SG06LP1-EU
+(``python deye_probe.py latest``, 2026-12-09); the rest are fallbacks.
+A value that is missing stays ``None`` and renders as "—": it never
+becomes 0.
+
+Pitfalls seen on the device: ``ACVoltageRUA`` is the inverter output
+voltage and stays at ~220 V during an outage, so it must not be used for
+grid presence; ``DC Temperature`` reads nonsense (-24.7 °C).
 """
 
 from dataclasses import asdict, dataclass, field, fields
@@ -21,23 +27,24 @@ from dashboard import format_kwh, format_soc, local_now, local_timezone, soc_bar
 DEFAULT_CAPACITY_KWH = 10.24
 GRID_MIN_VOLTS = 80
 BATTERY_IDLE_WATTS = 20
-# Deye reports BatteryPower > 0 while discharging. Verify with the probe.
+# BatteryPower > 0 while discharging: confirmed against station/latest
+# dischargePower on the device.
 DISCHARGE_POSITIVE = True
 
 KEYS = {
-    "soc": ["SOC", "BMSSOC", "BatterySOC"],
+    "soc": ["SOC", "BMSSOC"],
     "battery_voltage": ["BatteryVoltage", "BMSVoltage"],
     "battery_current": ["BatteryCurrent", "BMSCurrent"],
-    "battery_power": ["BatteryPower", "TotalBatteryPower"],
-    "battery_temp": ["BatteryTemperature", "BMSTemperature", "BatteryTemp"],
-    "grid_voltage": ["GridVoltageL1", "GridVoltageL1N", "GridVoltage", "AcVoltageRUA", "GridVoltageL1L2"],
-    "grid_frequency": ["GridFrequency", "AcFrequency"],
-    "grid_power": ["TotalGridPower", "GridPower", "ExternalCTPower"],
-    "load_power": ["TotalConsumptionPower", "LoadPower", "TotalLoadPower", "UPSLoadPower"],
-    "load_voltage": ["LoadVoltageL1", "LoadVoltage", "UPSVoltage"],
-    "load_frequency": ["LoadFrequency", "LoadFreq"],
-    "inverter_temp": ["DCTemperature", "ACTemperature", "InverterTemperature", "RadiatorTemperature"],
-    "mode": ["RunningStatus", "WorkMode", "InverterStatus"],
+    "battery_power": ["BatteryPower"],
+    "battery_temp": ["BMSTemperature", "Temperature- Battery", "BatteryTemperature"],
+    "grid_voltage": ["GridVoltageL1L2", "GridVoltageL1", "GridVoltage"],
+    "grid_frequency": ["GridFrequency"],
+    "grid_power": ["TotalGridPower"],
+    "load_power": ["TotalConsumptionPower", "UPSLoadPower"],
+    "load_voltage": ["LoadVoltageL1L2", "LoadVoltageL1", "LoadVoltage"],
+    "load_frequency": ["LoadFrequency", "ACOutputFrequencyR"],
+    "inverter_temp": ["AC Temperature", "ACTemperature"],
+    "mode": ["RunningStatus", "WorkMode"],
 }
 
 
@@ -359,17 +366,20 @@ def grid_text(snapshot):
 
 
 def today_text(snapshot, history):
-    """Daily totals as returned by the API: name, value and unit of each item."""
+    """Daily totals (device/history granularity 2), labelled via texts.TODAY_LABELS."""
     items = []
     for row in history.dataList:
         items.extend(row.itemList)
-    if not items:
-        return f"{_header(snapshot)}\n{t.TODAY_EMPTY}"
     lines = [f"📅 {_header(snapshot)}"]
     for item in items:
-        label = item.name or item.key or "?"
-        unit = f" {item.unit}" if item.unit else ""
-        lines.append(f"{label}: {item.value if item.value is not None else t.DASH}{unit}")
+        label = t.TODAY_LABELS.get(item.key or "", item.name or item.key or "?")
+        if label is None:
+            continue
+        unit = t.KWH if (item.unit or "").lower() == "kwh" else (item.unit or "")
+        value = t.DASH if item.value is None else item.value
+        lines.append(f"{label}: {value} {unit}".rstrip())
+    if len(lines) == 1:
+        lines.append(t.TODAY_EMPTY)
     return "\n".join(lines)
 
 

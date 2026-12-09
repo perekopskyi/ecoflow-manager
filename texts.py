@@ -175,6 +175,17 @@ NO_DATA_YET = "Даних ще немає, перший запит викону�
 NO_DEVICES = "У цьому чаті немає приладів. Додайте прилад: /add"
 TODAY_ONLY_DEYE = "Статистика за день доступна лише для Deye."
 TODAY_EMPTY = "Deye не повернув статистику за сьогодні."
+# Deye daily totals (device/history keys). None hides the item:
+# no solar panels or generator on this system.
+TODAY_LABELS = {
+    "Consumption": "🏠 Спожито",
+    "ElectricityPurchasing": "🔌 З мережі",
+    "ChargingCapacity": "🔋 Заряджено",
+    "DischargingCapacity": "🪫 Розряджено",
+    "GridFeed-in": "↗️ Віддано в мережу",
+    "Production": None,
+    "GeneratorPowerGeneration": None,
+}
 DEVICES_TITLE = "Прилади цього чату:"
 DEVICE_REMOVED = "Прилад від'єднано"
 DEVICES_ENV_NOTE = "Прилади з .env у групі змінити не можна."
