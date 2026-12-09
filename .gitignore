@@ -6,3 +6,14 @@
 quota_all.json
 __pycache__/
 *.pyc
+watch/Secrets.xcconfig
+watch/*.xcodeproj
+watch/build/
+watch/App/Info.plist
+watch/App/*.entitlements
+watch/Widget/Info.plist
+watch/Widget/*.entitlements
+.alert_state.json
+heartbeat
+data/
+deye_raw/
